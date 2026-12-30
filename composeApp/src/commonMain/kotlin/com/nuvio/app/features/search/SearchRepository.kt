@@ -61,7 +61,10 @@ private data class DiscoverRequestKey(
     val hasPendingAddonManifests: Boolean,
 )
 
-object SearchRepository {
+/** Search and Discover state. [SearchRepository] is the app's own; the Nuvio Auto phone remote has a second one. */
+object SearchRepository : SearchEngine()
+
+open class SearchEngine internal constructor() {
     private val log = Logger.withTag("SearchRepository")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _uiState = MutableStateFlow(SearchUiState())

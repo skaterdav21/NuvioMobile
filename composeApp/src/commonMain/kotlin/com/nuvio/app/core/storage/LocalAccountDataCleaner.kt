@@ -83,6 +83,7 @@ internal object LocalAccountDataCleaner {
         StreamsRepository.clear()
         MetaDetailsRepository.clear()
         SearchRepository.reset()
+        com.nuvio.app.remote.resetRemoteBrowsing()
         SubtitleRepository.clear()
         PlayerLaunchStore.clear()
         StreamLaunchStore.clear()

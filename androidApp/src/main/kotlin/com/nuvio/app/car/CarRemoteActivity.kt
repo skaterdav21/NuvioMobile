@@ -16,8 +16,8 @@ import com.nuvio.app.remote.NuvioRemoteActions
 import com.nuvio.app.remote.NuvioRemoteView
 
 /**
- * Phone remote for Nuvio on the car screen, for a passenger: search by typing or voice, jump between
- * Home, Search and Library, and see and control what's playing. Opened from the "Nuvio is on your car
+ * Phone remote for Nuvio on the car screen, for a passenger: a small Nuvio to browse (Continue Watching, home
+ * rows, search, library, episodes and sources) that plays what's picked in the car, plus playback controls. Opened from the "Nuvio is on your car
  * screen" notification or Nuvio Auto Setup. The UI itself is [NuvioRemoteView] (Compose, in composeApp).
  */
 class CarRemoteActivity : ComponentActivity() {
@@ -29,16 +29,21 @@ class CarRemoteActivity : ComponentActivity() {
             ?.firstOrNull()
             ?.trim()
             .orEmpty()
-        if (text.isNotEmpty()) {
-            NuvioRemoteView.showHeard(text)
-            sendSearch(text)
-        }
+        if (text.isNotEmpty()) NuvioRemoteView.showHeard(text)
     }
 
     private val actions = object : NuvioRemoteActions {
         override fun isConnected(): Boolean = CarSession.active
 
-        override fun search(query: String) = sendSearch(query)
+        override fun search(query: String) {
+            if (deliver(ExternalAppCommands.Command.Search(query))) toast("Searching \"$query\" on the car screen")
+        }
+
+        override fun send(command: ExternalAppCommands.Command, title: String?): Boolean {
+            val sent = deliver(command)
+            if (sent && title != null) toast("Starting $title on the car screen")
+            return sent
+        }
 
         override fun voiceSearch() {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -53,8 +58,7 @@ class CarRemoteActivity : ComponentActivity() {
         }
 
         override fun openTab(tab: AppScreenTab) {
-            if (locked()) return
-            ExternalAppCommands.send(ExternalAppCommands.Command.OpenTab(tab))
+            deliver(ExternalAppCommands.Command.OpenTab(tab))
         }
 
         override fun back() {
@@ -76,13 +80,14 @@ class CarRemoteActivity : ComponentActivity() {
         return on
     }
 
-    private fun sendSearch(query: String) {
-        if (locked()) return
+    private fun deliver(command: ExternalAppCommands.Command): Boolean {
+        if (locked()) return false
         if (!CarSession.active) {
-            Toast.makeText(this, "Open Nuvio on the car screen first", Toast.LENGTH_SHORT).show()
-            return
+            toast("Open Nuvio on the car screen first")
+            return false
         }
-        ExternalAppCommands.send(ExternalAppCommands.Command.Search(query))
-        Toast.makeText(this, "Searching \"$query\" on the car screen", Toast.LENGTH_SHORT).show()
+        return ExternalAppCommands.send(command)
     }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 }

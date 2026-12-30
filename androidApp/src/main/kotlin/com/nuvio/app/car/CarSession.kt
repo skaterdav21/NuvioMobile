@@ -172,7 +172,7 @@ internal object CarSession {
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Nuvio is on your car screen")
-            .setContentText("Tap for the remote: search with the phone keyboard, play, pause, skip")
+            .setContentText("Tap to browse and pick what plays, or to pause and skip")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

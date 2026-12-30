@@ -91,7 +91,10 @@ data class FolderDetailUiState(
         }
 }
 
-object FolderDetailRepository {
+/** One open collection folder. [FolderDetailRepository] is the app's own; the Nuvio Auto phone remote has a second one. */
+object FolderDetailRepository : FolderDetailLoader()
+
+open class FolderDetailLoader internal constructor() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("FolderDetailRepository")
 

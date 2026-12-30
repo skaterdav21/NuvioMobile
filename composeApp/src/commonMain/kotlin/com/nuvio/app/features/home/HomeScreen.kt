@@ -562,7 +562,7 @@ fun HomeScreen(
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
     val publishForCar = com.nuvio.app.core.ui.LocalUseInlineOverlays.current
     LaunchedEffect(continueWatchingItems, publishForCar) {
-        if (publishForCar) ExternalAppCommands.publishContinueWatching(continueWatchingItems.take(5))
+        if (publishForCar) ExternalAppCommands.publishContinueWatching(continueWatchingItems)
     }
 
     ScreenActivityEffect(activeProfileId, continueWatchingItems.isNotEmpty(), hasUserScrolledContinueWatching) { active ->

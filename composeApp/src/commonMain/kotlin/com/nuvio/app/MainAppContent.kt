@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -455,7 +456,14 @@ internal fun MainAppContent(
                     popToTabsRoot(navBackStack)
                     navController.navigate(DownloadsRoute(downloadsTitle))
                 }
-                is ExternalAppCommands.Command.Resume -> Unit // handled next to openContinueWatching below
+                is ExternalAppCommands.Command.OpenDetails -> {
+                    popToTabsRoot(navBackStack)
+                    navController.navigate(DetailRoute(type = command.type, id = command.id, title = command.title))
+                }
+                is ExternalAppCommands.Command.Resume,
+                is ExternalAppCommands.Command.Play,
+                -> Unit // handled next to openContinueWatching below
+                is ExternalAppCommands.Command.PickStream -> Unit // handled by StreamsScreen
             }
         }
     }
@@ -1326,15 +1334,44 @@ internal fun MainAppContent(
             }
         }
 
-        // Android Auto: "Continue watching?" prompt when the car connects.
-        LaunchedEffect(navBackStack, isCarWindow) {
-            if (!isCarWindow) return@LaunchedEffect
-            ExternalAppCommands.commands.collect { command ->
-                if (command is ExternalAppCommands.Command.Resume) {
+        // Android Auto: the "Continue watching?" prompt when the car connects, and titles picked on the phone remote.
+        // Always the current handler, so a profile or settings change can't leave an old one listening.
+        val currentCarCommand: (ExternalAppCommands.Command) -> Unit = { command ->
+            when (command) {
+                is ExternalAppCommands.Command.Resume -> {
                     popToTabsRoot(navBackStack)
-                    openContinueWatching(command.item, false, false)
+                    openContinueWatching(command.item, command.manualSelection, command.startFromBeginning)
                 }
+                is ExternalAppCommands.Command.Play -> {
+                    val request = command.request
+                    popToTabsRoot(navBackStack)
+                    launchPlaybackWithDownloadPreference(
+                        type = request.type,
+                        videoId = request.videoId,
+                        parentMetaId = request.parentMetaId,
+                        parentMetaType = request.type,
+                        title = request.title,
+                        logo = request.logo,
+                        poster = request.poster,
+                        background = request.background,
+                        seasonNumber = request.seasonNumber,
+                        episodeNumber = request.episodeNumber,
+                        episodeTitle = request.episodeTitle,
+                        episodeThumbnail = request.episodeThumbnail,
+                        pauseDescription = request.description,
+                        resumePositionMs = request.resumePositionMs,
+                        resumeProgressFraction = null,
+                        manualSelection = request.manualSelection,
+                        startFromBeginning = request.startFromBeginning,
+                    )
+                }
+                else -> Unit
             }
+        }
+        val onCarCommand by rememberUpdatedState(currentCarCommand)
+        LaunchedEffect(isCarWindow) {
+            if (!isCarWindow) return@LaunchedEffect
+            ExternalAppCommands.commands.collect { command -> onCarCommand(command) }
         }
 
         val onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = { item ->

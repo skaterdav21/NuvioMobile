@@ -2,6 +2,7 @@ package com.nuvio.app.remote
 
 import android.content.Context
 import android.view.View
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -15,27 +16,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
@@ -43,8 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,15 +62,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.AppScreenTab
+import com.nuvio.app.core.external.ExternalAppCommands
 import com.nuvio.app.features.player.NuvioPlaybackRemote
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.delay
 
 /** What the phone remote can do; implemented by Nuvio Auto (androidApp), which knows about the car. */
@@ -82,15 +80,19 @@ interface NuvioRemoteActions {
     fun voiceSearch()
     fun openTab(tab: AppScreenTab)
     fun back()
+
+    /** Passes something picked on the phone to the car screen; [title] is what to say is starting, if anything. */
+    fun send(command: ExternalAppCommands.Command, title: String?): Boolean
 }
 
 /** The Nuvio Auto phone remote as a View, for a ComponentActivity in androidApp. */
 object NuvioRemoteView {
-    /** Text from phone voice search, shown in the search box while it's sent to the car. */
-    internal val heardText = mutableStateOf("")
+    internal val nav = RemoteNav()
 
+    /** Searches for text from phone voice search. */
     fun showHeard(text: String) {
-        heardText.value = text
+        nav.select(RemoteTab.SEARCH)
+        nav.query = text
     }
 
     fun create(context: Context, actions: NuvioRemoteActions): View = ComposeView(context).apply {
@@ -101,14 +103,6 @@ object NuvioRemoteView {
         }
     }
 }
-
-private val Accent = Color(0xFF8B5CF6)
-private val AccentBlue = Color(0xFF3B82F6)
-private val AccentBrush = Brush.linearGradient(listOf(Accent, AccentBlue))
-private val Bg = Color(0xFF09090F)
-private val Card = Color(0xFF16161F)
-private val CardHigh = Color(0xFF20202B)
-private val Muted = Color(0xB3FFFFFF)
 
 private val RemoteColors = darkColorScheme(
     primary = Accent,
@@ -122,7 +116,10 @@ private val RemoteColors = darkColorScheme(
 
 @Composable
 private fun RemoteScreen(actions: NuvioRemoteActions) {
+    val nav = NuvioRemoteView.nav
     val playback by NuvioPlaybackRemote.state.collectAsState()
+    val picker by ExternalAppCommands.sourcePicker.collectAsState()
+    var hiddenPicker by remember { mutableStateOf<ExternalAppCommands.SourcePicker?>(null) }
     var connected by remember { mutableStateOf(actions.isConnected()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -131,7 +128,54 @@ private fun RemoteScreen(actions: NuvioRemoteActions) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    val sources = picker?.takeIf { connected }
+    val showSources = sources != null && sources !== hiddenPicker
+    BackHandler(enabled = showSources || nav.canGoBack) {
+        if (showSources) hiddenPicker = sources else nav.back()
+    }
+
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val page = nav.pages.lastOrNull()
+            // Tabs under an open page stay remembered, so going back lands on the same scroll position.
+            val saved = rememberSaveableStateHolder()
+            when {
+                sources != null && showSources -> SourcesPage(sources, actions, onHide = { hiddenPicker = sources })
+                page != null -> saved.SaveableStateProvider("${nav.pages.size}:$page") {
+                    when (page) {
+                        is RemotePage.Title -> TitlePage(page, nav, actions)
+                        is RemotePage.Catalog -> CatalogPage(page, nav)
+                        is RemotePage.Folder -> FolderPage(page, nav)
+                    }
+                }
+                else -> saved.SaveableStateProvider(nav.tab.name) {
+                    when (nav.tab) {
+                        RemoteTab.HOME -> HomeTab(nav, actions, connected)
+                        RemoteTab.SEARCH -> SearchTab(nav, actions)
+                        RemoteTab.LIBRARY -> LibraryTab(nav)
+                        RemoteTab.REMOTE -> RemoteControls(actions, playback, connected)
+                    }
+                }
+            }
+        }
+        if (sources != null && !showSources) SourcesBanner(sources) { hiddenPicker = null }
+        if (playback.active && (nav.tab != RemoteTab.REMOTE || nav.pages.isNotEmpty() || showSources)) {
+            MiniPlayer(playback) {
+                hiddenPicker = sources
+                nav.select(RemoteTab.REMOTE)
+            }
+        }
+        TabBar(nav) { tab ->
+            if (showSources) hiddenPicker = sources
+            nav.select(tab)
+        }
+    }
+}
+
+/** Playback controls and buttons that steer the car screen itself. */
+@Composable
+private fun RemoteControls(actions: NuvioRemoteActions, playback: NuvioPlaybackRemote.State, connected: Boolean) {
+    Box(Modifier.fillMaxSize()) {
         // Soft, blurred artwork behind everything while something plays.
         if (playback.active && !playback.artworkUrl.isNullOrBlank()) {
             AsyncImage(
@@ -146,42 +190,99 @@ private fun RemoteScreen(actions: NuvioRemoteActions) {
                 Brush.verticalGradient(0f to Color.Transparent, 0.45f to Bg.copy(alpha = 0.92f), 1f to Bg),
             ),
         )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-        ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Header(connected)
-            Spacer(Modifier.height(20.dp))
-            SearchBar(actions)
-            Spacer(Modifier.height(16.dp))
-            QuickNav(actions)
-            Spacer(Modifier.height(24.dp))
-            NowPlaying(playback)
-            Spacer(Modifier.height(24.dp))
-            Text(
-                "For passengers. The car screen hides the video while driving if that's on in Nuvio Auto Setup.",
-                color = Muted.copy(alpha = 0.5f),
-                fontSize = 12.sp,
-            )
+            Column(Modifier.padding(horizontal = PagePadding)) {
+                Spacer(Modifier.height(8.dp))
+                NowPlaying(playback)
+                Spacer(Modifier.height(20.dp))
+                Text("On the car screen", fontSize = 14.sp, color = Muted)
+                Spacer(Modifier.height(10.dp))
+                QuickNav(actions)
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "For passengers. The car screen hides the video while driving if that's on in Nuvio Auto Setup.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun Header(connected: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun MiniPlayer(playback: NuvioPlaybackRemote.State, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(CardHigh).clickable(onClick = onOpen)) {
+        if (playback.durationMs > 0) ProgressLine(playback.positionMs.toFloat() / playback.durationMs)
+        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(playback.artworkUrl, "", Modifier.width(72.dp).aspectRatio(16f / 9f))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    playback.title.orEmpty(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                playback.subtitle?.let { Text(it, fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).clickable { NuvioPlaybackRemote.togglePlayPause() },
+                Alignment.Center,
+            ) {
+                Icon(
+                    if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playback.playing) "Pause" else "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabBar(nav: RemoteNav, onSelect: (RemoteTab) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Card)) {
+        TabButton(Icons.Rounded.Home, "Home", nav.tab == RemoteTab.HOME, Modifier.weight(1f)) { onSelect(RemoteTab.HOME) }
+        TabButton(Icons.Rounded.Search, "Search", nav.tab == RemoteTab.SEARCH, Modifier.weight(1f)) { onSelect(RemoteTab.SEARCH) }
+        TabButton(Icons.Rounded.VideoLibrary, "Library", nav.tab == RemoteTab.LIBRARY, Modifier.weight(1f)) { onSelect(RemoteTab.LIBRARY) }
+        TabButton(Icons.Rounded.SettingsRemote, "Remote", nav.tab == RemoteTab.REMOTE, Modifier.weight(1f)) { onSelect(RemoteTab.REMOTE) }
+    }
+}
+
+@Composable
+private fun TabButton(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (selected) Color(0xFFB79CFF) else Muted
+    Column(
+        modifier.clickable(onClick = onClick).padding(vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = color)
+        Spacer(Modifier.height(3.dp))
+        Text(label, fontSize = 12.sp, color = color, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+internal fun Header(connected: Boolean) {
+    Row(Modifier.padding(horizontal = PagePadding, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), Alignment.Center) {
             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Nuvio remote", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("Controls Nuvio on your car screen", fontSize = 13.sp, color = Muted)
+            val profile by ProfileRepository.state.collectAsState()
+            Text(
+                profile.activeProfile?.name?.takeIf { it.isNotBlank() }?.let { "Browsing as $it" } ?: "Controls Nuvio on your car screen",
+                fontSize = 13.sp,
+                color = Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         val dot by animateColorAsState(if (connected) Color(0xFF22C55E) else Color(0xFF6B7280), label = "dot")
         Row(
@@ -191,48 +292,6 @@ private fun Header(connected: Boolean) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
             Spacer(Modifier.width(6.dp))
             Text(if (connected) "Car" else "Offline", fontSize = 13.sp, color = Color.White)
-        }
-    }
-}
-
-@Composable
-private fun SearchBar(actions: NuvioRemoteActions) {
-    var text by remember { mutableStateOf("") }
-    val heard by NuvioRemoteView.heardText
-    LaunchedEffect(heard) { if (heard.isNotBlank()) text = heard }
-    val focus = LocalFocusManager.current
-    fun submit() {
-        val query = text.trim()
-        if (query.isEmpty()) return
-        actions.search(query)
-        focus.clearFocus()
-    }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card).padding(start = 4.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text("Search movies and shows", color = Muted) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Muted) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit() }),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = Accent,
-            ),
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            Modifier.size(46.dp).clip(CircleShape).background(AccentBrush).clickable { actions.voiceSearch() },
-            Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.Mic, "Voice search", tint = Color.White)
         }
     }
 }
@@ -269,7 +328,7 @@ private fun NowPlaying(playback: NuvioPlaybackRemote.State) {
                 Column {
                     Text("Nothing playing", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     Text(
-                        "Pick something on the car screen, or search from here.",
+                        "Pick something from Home, Search or Library.",
                         fontSize = 14.sp,
                         color = Muted,
                     )

@@ -24,7 +24,10 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
-object CatalogRepository {
+/** One paged catalog. [CatalogRepository] is the app's own; the Nuvio Auto phone remote has a second one. */
+object CatalogRepository : CatalogLoader()
+
+open class CatalogLoader internal constructor() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _uiState = MutableStateFlow(CatalogUiState())
     val uiState: StateFlow<CatalogUiState> = _uiState.asStateFlow()
