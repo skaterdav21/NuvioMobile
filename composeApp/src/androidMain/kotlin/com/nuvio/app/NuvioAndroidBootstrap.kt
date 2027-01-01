@@ -21,7 +21,9 @@ import com.nuvio.app.core.ui.CardDepthStyleStorage
 import com.nuvio.app.core.ui.PosterCardStyleStorage
 import com.nuvio.app.features.addons.AddonHttpClientProvider
 import com.nuvio.app.features.addons.AddonStorage
+import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
+import com.nuvio.app.features.calendar.CalendarStorage
 import com.nuvio.app.features.collection.CollectionMobileSettingsStorage
 import com.nuvio.app.features.collection.CollectionStorage
 import com.nuvio.app.features.debrid.DebridSettingsStorage
@@ -67,7 +69,9 @@ import com.nuvio.app.features.trakt.TraktAuthStorage
 import com.nuvio.app.features.trakt.TraktCommentsStorage
 import com.nuvio.app.features.trakt.TraktLibraryStorage
 import com.nuvio.app.features.trakt.TraktSettingsStorage
+import com.nuvio.app.features.trakt.TraktSyncStorage
 import com.nuvio.app.features.updater.AndroidAppUpdaterPlatform
+import com.nuvio.app.features.usenet.UsenetPlatform
 import com.nuvio.app.features.watched.WatchedStorage
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentStorage
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
@@ -91,6 +95,7 @@ object NuvioAndroidBootstrap {
         SentrySettingsStorage.initialize(appContext)
         SentryInitializer.start(appContext as Application)
         AutoSyncPreferencesAndroid.initialize(appContext) // AutoSync hook
+        AudioSyncFallback.initialize(appContext)
         SyncClientIdentityStorage.initialize(appContext)
         AddonHttpClientProvider.initialize(appContext)
         AddonStorage.initialize(appContext)
@@ -105,6 +110,7 @@ object NuvioAndroidBootstrap {
         PlayerTrackPreferenceStorage.initialize(appContext)
         P2pSettingsStorage.initialize(appContext)
         P2pStreamingEngine.initialize(appContext)
+        UsenetPlatform.initialize(appContext)
         ExternalPlayerPlatform.initialize(appContext)
         SubtitleFileCache.initialize(appContext)
         ProfileStorage.initialize(appContext)
@@ -124,6 +130,7 @@ object NuvioAndroidBootstrap {
         TraktCommentsStorage.initialize(appContext)
         TraktLibraryStorage.initialize(appContext)
         TraktSettingsStorage.initialize(appContext)
+        TraktSyncStorage.initialize(appContext)
         PlatformMdbListAuthPersistence.initialize(appContext)
         ServerStorage.initialize(appContext)
         PlatformMdbListSyncStorage.initialize(appContext)
@@ -134,6 +141,7 @@ object NuvioAndroidBootstrap {
         ResumePromptStorage.initialize(appContext)
         ContinueWatchingEnrichmentStorage.initialize(appContext)
         EpisodeReleaseNotificationsStorage.initialize(appContext)
+        CalendarStorage.initialize(appContext)
         WatchProgressStorage.initialize(appContext)
         StreamLinkCacheStorage.initialize(appContext)
         StreamBadgeSettingsStorage.initialize(appContext)

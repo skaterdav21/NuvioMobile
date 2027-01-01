@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # publishes each build as a GitHub release for the in-app updater
 
 concurrency:
   group: nuvio-auto-${{ github.ref }}
@@ -90,6 +90,19 @@ jobs:
             printf 'NUVIO_RELEASE_KEY_PASSWORD=nuvioauto\n'
           } >> local.properties
 
+      # In-app updates: Nuvio's updater follows this repo's releases, and every build gets a version that
+      # always goes up: upstream 1.1.0, run 57 -> 1.1.57; upstream 1.1.2, run 90 -> 1.1.200090.
+      - name: Nuvio Auto version
+        id: version
+        shell: bash
+        run: |
+          base="$(grep '^MARKETING_VERSION=' iosApp/Configuration/Version.xcconfig | cut -d= -f2 | tr -d '[:space:]')"
+          IFS=. read -r major minor patch <<< "$base"
+          version="${major}.${minor}.$(( ${patch:-0} * 100000 + GITHUB_RUN_NUMBER ))"
+          printf 'NUVIO_UPDATER_REPO=%s\n' "$GITHUB_REPOSITORY" >> local.properties
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Nuvio Auto $version (Nuvio $base, build $GITHUB_RUN_NUMBER); updates from $GITHUB_REPOSITORY"
+
       # The runner has 16 GB; the repo's 12 GB Gradle + 8 GB Kotlin daemon settings can get it killed in R8.
       - name: Fit Gradle memory to the runner
         run: |
@@ -103,6 +116,7 @@ jobs:
           -Pnuvio.android.distribution=full
           -Pnuvio.ios.distribution=appstore
           -Pnuvio.applicationId=com.dave.nuvioauto
+          -Pnuvio.app.versionName=${{ steps.version.outputs.version }}
           --stacktrace
 
       - name: Collect APK
@@ -111,12 +125,25 @@ jobs:
           ls -la androidApp/build/outputs/apk/full/release/
           mkdir -p out
           apk="$(ls androidApp/build/outputs/apk/full/release/*arm64-v8a*.apk | head -n1)"
-          cp "$apk" "out/NuvioAuto-${GITHUB_RUN_NUMBER}-arm64.apk"
+          cp "$apk" "out/NuvioAuto-${{ steps.version.outputs.version }}-arm64-v8a.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          path: out/NuvioAuto-${{ github.run_number }}-arm64.apk
+          path: out/NuvioAuto-${{ steps.version.outputs.version }}-arm64-v8a.apk
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish release (in-app update)
+        if: github.ref == 'refs/heads/remote-browse' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          gh release create "v$VERSION" "out/NuvioAuto-$VERSION-arm64-v8a.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Nuvio Auto $VERSION" \
+            --notes "Nuvio Auto build ${GITHUB_RUN_NUMBER} from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}). $(git log -1 --format=%s)"
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/NuvioAuto-$VERSION-arm64-v8a.apk"
